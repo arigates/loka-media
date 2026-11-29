@@ -253,3 +253,123 @@ enum UISmokeTest {
         NSApp.terminate(nil)
     }
 }
+
+/// Developer aid, inactive in normal use: takes the README screenshots.
+///
+/// Launch the app binary with `MP_SCREENSHOT_DIR=<output folder>` and `MP_DEMO_DIR=<folder of
+/// demo images and a video>`. The app steps through its tools with that content, photographs
+/// its own window after each step, and quits. An app may capture its own window without
+/// screen-recording permission, and unlike a self-drawn snapshot this includes the glass.
+@MainActor
+enum ScreenshotTour {
+    static func runIfRequested(app: AppState) async {
+        let env = ProcessInfo.processInfo.environment
+        guard let out = env["MP_SCREENSHOT_DIR"], let demo = env["MP_DEMO_DIR"] else { return }
+        let outDir = URL(fileURLWithPath: out), results = outDir.appendingPathComponent("results")
+        try? FileManager.default.createDirectory(at: results, withIntermediateDirectories: true)
+        func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+        func wait(until done: () -> Bool) async {
+            for _ in 0..<600 where !done() { await pause(0.1) }
+        }
+
+        await pause(1)
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else {
+            NSApp.terminate(nil)
+            return
+        }
+        window.setFrame(NSRect(x: 0, y: 0, width: 1240, height: 800), display: true)
+        window.center()
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+
+        func shot(_ name: String) async {
+            await pause(0.9)
+            guard let image = capture(window),
+                  let destination = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(name + ".png") as CFURL,
+                                                                    "public.png" as CFString, 1, nil)
+            else {
+                print("capture failed: \(name)")
+                return
+            }
+            CGImageDestinationAddImage(destination, image, nil)
+            CGImageDestinationFinalize(destination)
+            print("captured \(name): \(image.width)×\(image.height)")
+        }
+
+        let files = ((try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: demo), includingPropertiesForKeys: nil)) ?? [])
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let images = files.filter { Files.conforms($0, to: .image) }
+        let videos = files.filter { Files.conforms($0, to: .movie) }
+        guard let subject = images.first(where: { $0.pathExtension.lowercased() == "jpg" }) ?? images.first else {
+            print("no demo images in \(demo)")
+            NSApp.terminate(nil)
+            return
+        }
+
+        app.tool = .images
+        app.images.destination = .folder(results)
+        app.images.add(images)
+        await pause(1.2)
+        app.images.run(useWatermark: false)
+        await wait { !app.images.isRunning }
+        await shot("compress-images")
+
+        app.tool = .convert
+        app.convert.destination = .folder(results)
+        app.convert.imageFormat = .webp
+        app.convert.container = .mov
+        app.convert.add(files)
+        await pause(1.2)
+        app.convert.start()
+        await wait { !app.convert.isRunning }
+        await shot("convert-format")
+
+        app.tool = .background
+        app.cutout.add([subject])
+        await pause(3.5)
+        await shot("remove-background")
+
+        app.tool = .watermark
+        app.watermark.watermark.text = "© Loka Media"
+        app.watermark.add(images)
+        await pause(2.5)
+        await shot("watermark")
+
+        app.tool = .annotate
+        app.annotate.load(subject)
+        await pause(0.5)
+        let width = CGFloat(app.annotate.image?.width ?? 2400), height = CGFloat(app.annotate.image?.height ?? 1520)
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: width * x, y: height * y) }
+        func drag(_ tool: AnnotateTool, from: CGPoint, to: CGPoint) {
+            app.annotate.tool = tool
+            app.annotate.dragChanged(to: from, start: from, tolerance: 20)
+            app.annotate.dragChanged(to: to, start: from, tolerance: 20)
+            app.annotate.dragEnded(tolerance: 20)
+        }
+        drag(.arrow, from: point(0.66, 0.30), to: point(0.50, 0.37))
+        drag(.badge, from: point(0.70, 0.25), to: point(0.70, 0.25))
+        drag(.text, from: point(0.56, 0.62), to: point(0.56, 0.62))
+        app.annotate.selectedText = "Lift-off at sunset"
+        app.annotate.tool = .select
+        app.annotate.selection = nil
+        window.makeFirstResponder(nil)
+        await shot("edit-image")
+
+        app.tool = .video
+        app.video.add(videos)
+        await pause(2.5)
+        await shot("compress-video")
+
+        NSApp.terminate(nil)
+    }
+
+    /// Photographs this app's own window, including its shadow.
+    private static func capture(_ window: NSWindow) -> CGImage? {
+        // The function is unavailable to Swift on current SDKs, but still exported by CoreGraphics.
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let createImage = unsafeBitCast(symbol, to: CreateImage.self)
+        let includingWindow: UInt32 = 1 << 3, bestResolution: UInt32 = 1 << 3
+        return createImage(.null, includingWindow, UInt32(window.windowNumber), bestResolution)?.takeRetainedValue()
+    }
+}

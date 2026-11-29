@@ -4,6 +4,8 @@
 
 Compress, convert, cut out, watermark and mark up images and video in one app. Written in Swift and SwiftUI; everything runs locally on your Mac and originals are never modified.
 
+![Loka Media compressing a batch of images](docs/screenshots/compress-images.png)
+
 ## Download
 
 Get the latest **Loka-Media-x.y.dmg** from the [Releases page](https://github.com/arigates/loka-media/releases/latest), open it, and drag Loka Media into Applications.
@@ -22,6 +24,14 @@ The app is not notarised by Apple yet, so macOS blocks the first launch. To allo
 | **Remove Background** | Cuts the subject out with on-device subject detection (works offline). Transparent or solid-colour background, optional trim to the subject. |
 | **Watermark** | Text or logo watermark on a whole batch, with live preview: size, opacity, rotation, 9 positions or tiled. |
 | **Edit Image** | Crop (free or fixed aspect ratio) and rotate, then add arrows, lines, rectangles, ellipses, numbered steps, text labels and freehand. Move things, drag end points, undo/redo, copy or save. |
+
+## Screenshots
+
+| Remove Background | Edit Image |
+|---|---|
+| ![Remove Background](docs/screenshots/remove-background.png) | ![Edit Image](docs/screenshots/edit-image.png) |
+| **Watermark** | **Convert Format** |
+| ![Watermark](docs/screenshots/watermark.png) | ![Convert Format](docs/screenshots/convert-format.png) |
 
 ## Working across tools
 
@@ -64,6 +74,8 @@ swift run -c release SelfTest /tmp
 ```
 
 Generates sample images and a clip, runs every engine on them, and checks the results.
+
+The screenshots above are taken by the app itself: launch the binary with `MP_SCREENSHOT_DIR` (output folder) and `MP_DEMO_DIR` (a folder of demo images and a video) and it steps through the tools and photographs its own window.
 
 For the UI, launch the app binary with `MP_SNAPSHOT_DIR` (output folder) and `MP_SAMPLE_DIR` (the `selftest` folder produced above): it drives each tool with the samples, saves a picture of its window after every step, and quits.
 

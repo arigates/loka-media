@@ -39,6 +39,9 @@ struct RootView: View {
             }
         }
         .environmentObject(app)
-        .task { await UISmokeTest.runIfRequested(app: app) }
+        .task {
+            await UISmokeTest.runIfRequested(app: app)
+            await ScreenshotTour.runIfRequested(app: app)
+        }
     }
 }
