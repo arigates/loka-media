@@ -1,0 +1,6 @@
+// Exposes libwebp's encoder to Swift. Install the library with `brew install webp`.
+// It is linked statically (see Package.swift), so the built app does not need Homebrew.
+module CWebP [system] {
+    header "/opt/homebrew/include/webp/encode.h"
+    export *
+}
