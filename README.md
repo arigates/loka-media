@@ -76,6 +76,10 @@ For the UI, launch the app binary with `MP_SNAPSHOT_DIR` (output folder) and `MP
 - WebP encoding uses [libwebp](https://chromium.googlesource.com/webm/libwebp) (BSD licence); its licence text is included in the app bundle.
 - `@Local` in `Shared.swift` stands in for SwiftUI's `@State`, whose compiler plugin ships only with the full Xcode app. With Xcode installed you can swap it back.
 
+## Contributing
+
+Contributions are welcome. Changes reach `main` only through pull requests; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 Loka Media is released under the [MIT License](LICENSE).
