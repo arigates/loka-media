@@ -75,3 +75,7 @@ For the UI, launch the app binary with `MP_SNAPSHOT_DIR` (output folder) and `MP
 - The app is ad-hoc signed and not sandboxed. Until it is signed with a Developer ID and notarised, people who download it have to approve the first launch by hand (see Download).
 - WebP encoding uses [libwebp](https://chromium.googlesource.com/webm/libwebp) (BSD licence); its licence text is included in the app bundle.
 - `@Local` in `Shared.swift` stands in for SwiftUI's `@State`, whose compiler plugin ships only with the full Xcode app. With Xcode installed you can swap it back.
+
+## License
+
+Loka Media is released under the [MIT License](LICENSE).
