@@ -6,7 +6,9 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 import ImageIO
+import CoreText
 import MediaCore
+import PDFKit
 import UniformTypeIdentifiers
 
 let outDir = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : NSTemporaryDirectory())
@@ -143,6 +145,63 @@ do {
     check(again.data.count <= fileSize(outDir.appendingPathComponent("photo-min.jpg")), "Never larger than the source (kept original: \(again.keptOriginal))")
 } catch {
     check(false, "image pipeline threw \(error)")
+}
+
+// MARK: PDF
+
+print("PDF")
+do {
+    func writePDF(_ url: URL, pages: Int, withPictures: Bool) {
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let pdf = CGContext(url as CFURL, mediaBox: &box, nil)!
+        let font = CTFontCreateWithName("Helvetica" as CFString, 14, nil)
+        for page in 0..<pages {
+            pdf.beginPDFPage(nil)
+            if withPictures {
+                pdf.draw(makeImage(width: 2400, height: 1600, alpha: false), in: CGRect(x: 56, y: 380, width: 500, height: 333))
+            }
+            for row in 0..<(withPictures ? 1 : 30) {
+                let line = CTLineCreateWithAttributedString(NSAttributedString(
+                    string: "Loka Media PDF test, page \(page + 1), line \(row + 1). This sentence must stay selectable.",
+                    attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+                pdf.textPosition = CGPoint(x: 56, y: 330 + (withPictures ? 0 : 400) - CGFloat(row) * 20)
+                CTLineDraw(line, pdf)
+            }
+            pdf.endPDFPage()
+        }
+        pdf.closePDF()
+    }
+    let pdfURL = outDir.appendingPathComponent("sample.pdf")
+    writePDF(pdfURL, pages: 3, withPictures: true)
+
+    var settings = PDFSettings()
+    let balancedURL = outDir.appendingPathComponent("sample-balanced.pdf")
+    let (balanced, t) = try timed { try PDFCompressor.compress(input: pdfURL, output: balancedURL, settings: settings) }
+    let reopened = PDFDocument(url: balancedURL)
+    check(!balanced.alreadyOptimised && balanced.bytes < balanced.originalBytes / 2 && reopened?.pageCount == 3
+        && (reopened?.page(at: 2)?.string ?? "").contains("must stay selectable"),
+          "PDF \(kb(balanced.originalBytes)) → \(kb(balanced.bytes)) in \(Int(t * 1000)) ms, 3 pages, text still selectable")
+
+    settings.preset = .small
+    let smallURL = outDir.appendingPathComponent("sample-small.pdf")
+    let small = try PDFCompressor.compress(input: pdfURL, output: smallURL, settings: settings)
+    settings.preset = .high
+    let high = try PDFCompressor.compress(input: pdfURL, output: outDir.appendingPathComponent("sample-high.pdf"), settings: settings)
+    check(small.bytes < balanced.bytes && balanced.bytes < high.bytes && high.bytes < high.originalBytes,
+          "Presets order as expected: high \(kb(high.bytes)), balanced \(kb(balanced.bytes)), smallest \(kb(small.bytes))")
+
+    // A PDF with nothing to shrink must never come out bigger.
+    let textURL = outDir.appendingPathComponent("text-only.pdf"), textOut = outDir.appendingPathComponent("text-only-compressed.pdf")
+    writePDF(textURL, pages: 2, withPictures: false)
+    let text = try PDFCompressor.compress(input: textURL, output: textOut, settings: PDFSettings())
+    check(text.bytes <= text.originalBytes && (text.alreadyOptimised == !FileManager.default.fileExists(atPath: textOut.path)),
+          "Text-only PDF never grows (\(kb(text.originalBytes)) → \(kb(text.bytes)), skipped: \(text.alreadyOptimised))")
+
+    // Re-compressing our own output must not grow it either.
+    let again = try PDFCompressor.compress(input: smallURL, output: outDir.appendingPathComponent("sample-small-again.pdf"), settings: settings)
+    check(again.bytes <= again.originalBytes, "Re-compressing an already small PDF never grows it (skipped: \(again.alreadyOptimised))")
+} catch {
+    check(false, "PDF threw \(error)")
 }
 
 // MARK: Background removal

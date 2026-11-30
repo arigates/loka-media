@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Tool: String, CaseIterable, Identifiable {
-    case images, video, convert, background, watermark, annotate
+    case images, video, pdf, convert, background, watermark, annotate
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .images: return "Compress Images"
         case .video: return "Compress Video"
+        case .pdf: return "Compress PDF"
         case .convert: return "Convert Format"
         case .background: return "Remove Background"
         case .watermark: return "Watermark"
@@ -23,6 +24,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .images: return "photo.stack"
         case .video: return "film.stack"
+        case .pdf: return "doc.zipper"
         case .convert: return "arrow.triangle.2.circlepath"
         case .background: return "person.and.background.dotted"
         case .watermark: return "seal"
@@ -34,6 +36,7 @@ enum Tool: String, CaseIterable, Identifiable {
     func accepts(_ url: URL) -> Bool {
         switch self {
         case .video: return Files.conforms(url, to: .movie)
+        case .pdf: return Files.conforms(url, to: .pdf)
         case .convert: return Files.conforms(url, to: .image) || Files.conforms(url, to: .movie)
         case .images, .background, .watermark, .annotate: return Files.conforms(url, to: .image)
         }
@@ -53,6 +56,7 @@ final class AppState: ObservableObject {
     let video = VideoModel()
     let convert = ConvertModel()
     let annotate = AnnotateModel()
+    let pdf = PDFModel()
     private var pasteMonitor: Any?
 
     init() {
@@ -80,7 +84,7 @@ final class AppState: ObservableObject {
             deliver(files.filter(tool.accepts), to: tool)
             return true
         }
-        guard tool != .video, let pasted = NSImage(pasteboard: pasteboard),
+        guard tool != .video, tool != .pdf, let pasted = NSImage(pasteboard: pasteboard),
               let image = pasted.representations.compactMap({ ($0 as? NSBitmapImageRep)?.cgImage }).first
                 ?? pasted.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else {
@@ -117,9 +121,14 @@ final class AppState: ObservableObject {
     @discardableResult
     func drop(_ urls: [URL], on tool: Tool) -> Bool {
         let images = Files.expand(urls, conformingTo: .image), videos = Files.expand(urls, conformingTo: .movie)
-        let mine = (images + videos).filter(tool.accepts)
+        let pdfs = Files.expand(urls, conformingTo: .pdf)
+        let mine = (images + videos + pdfs).filter(tool.accepts)
         if !mine.isEmpty {
             deliver(mine, to: tool)
+            return true
+        }
+        if !pdfs.isEmpty {
+            send(pdfs, to: .pdf)
             return true
         }
         if !videos.isEmpty {
@@ -137,6 +146,7 @@ final class AppState: ObservableObject {
         switch tool {
         case .images: images.add(urls)
         case .video: video.add(urls)
+        case .pdf: pdf.add(urls)
         case .convert: convert.add(urls)
         case .background: cutout.add(urls)
         case .watermark: watermark.add(urls)

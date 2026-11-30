@@ -32,6 +32,7 @@ struct RootView: View {
             switch app.tool ?? .images {
             case .images: CompressView(model: app.images)
             case .video: VideoView(model: app.video)
+            case .pdf: CompressPDFView(model: app.pdf)
             case .convert: ConvertView(model: app.convert)
             case .background: RemoveBackgroundView(model: app.cutout)
             case .watermark: WatermarkView(model: app.watermark)

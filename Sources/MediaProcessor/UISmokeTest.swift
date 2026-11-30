@@ -71,6 +71,22 @@ enum UISmokeTest {
             board.releaseGlobally()
         }
 
+        // Compress PDF, and a PDF dropped on an image tool finding its way here.
+        let samplePDF = sampleDir.appendingPathComponent("sample.pdf")
+        if FileManager.default.fileExists(atPath: samplePDF.path) {
+            setTool(.pdf)
+            await snap("3c-pdf-empty")
+            app.pdf.destination = .folder(results)
+            app.pdf.add([samplePDF, sampleDir.appendingPathComponent("text-only.pdf")])
+            await pause(1)
+            app.pdf.start()
+            await wait { !app.pdf.isRunning }
+            await snap("3d-pdf-done")
+            let before = app.pdf.items.count
+            let routed = app.drop([samplePDF], on: .images) && app.tool == .pdf && app.pdf.items.count == before
+            print("PDF: \(app.pdf.items.map { "\($0.url.lastPathComponent) \($0.status) \($0.originalBytes)→\($0.outputBytes ?? 0), \($0.pages ?? 0) pages" }); PDF dropped on Compress Images opens Compress PDF: \(routed)")
+        }
+
         setTool(.video)
         video.destination = .folder(results)
         video.add([clip])
