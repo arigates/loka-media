@@ -354,9 +354,15 @@ enum ScreenshotTour {
         window.center()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        // Always light, so the whole set matches whatever the Mac is set to.
+        NSApp.appearance = NSAppearance(named: .aqua)
 
         func shot(_ name: String) async {
-            await pause(0.9)
+            // An inactive window is drawn greyed out, so take focus back before every picture.
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            await pause(1.1)
             guard let image = capture(window),
                   let destination = CGImageDestinationCreateWithURL(outDir.appendingPathComponent(name + ".png") as CFURL,
                                                                     "public.png" as CFString, 1, nil)
@@ -432,6 +438,42 @@ enum ScreenshotTour {
         app.video.add(videos)
         await pause(2.5)
         await shot("compress-video")
+
+        // The PDF tools. `MP_DEMO_PASSWORD` opens one of the protected demo PDFs; any others stay locked on purpose.
+        let pdfs = files.filter { Files.conforms($0, to: .pdf) }
+        if !pdfs.isEmpty {
+            let password = env["MP_DEMO_PASSWORD"] ?? ""
+            app.tool = .pdf
+            app.pdf.destination = .folder(results)
+            app.pdf.add(pdfs.filter { PDFUnlocker.protection(of: $0) == .unprotected })
+            await pause(1.5)
+            app.pdf.start()
+            await wait { !app.pdf.isRunning }
+            await shot("compress-pdf")
+
+            app.tool = .pdfImages
+            app.pdfImages.destination = .folder(results)
+            app.pdfImages.add(pdfs)
+            await pause(1.8)
+            if let locked = app.pdfImages.items.first(where: { $0.status == .locked }) {
+                app.pdfImages.unlock(locked.id, password: password)
+                await pause(1)
+            }
+            app.pdfImages.start()
+            await wait { !app.pdfImages.isRunning }
+            await shot("pdf-to-image")
+
+            app.tool = .pdfUnlock
+            app.pdfUnlock.destination = .folder(results)
+            app.pdfUnlock.add(pdfs)
+            await pause(1.8)
+            if let waiting = app.pdfUnlock.items.first(where: { $0.status == .needsPassword }) {
+                app.pdfUnlock.tryPassword(password, for: waiting.id)
+            }
+            app.pdfUnlock.start()
+            await wait { !app.pdfUnlock.isRunning }
+            await shot("unlock-pdf")
+        }
 
         NSApp.terminate(nil)
     }

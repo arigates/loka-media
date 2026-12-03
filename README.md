@@ -36,6 +36,12 @@ The app is not notarised by Apple yet, so macOS blocks the first launch. To allo
 | **Watermark** | **Convert Format** |
 | ![Watermark](docs/screenshots/watermark.png) | ![Convert Format](docs/screenshots/convert-format.png) |
 
+### PDF tools
+
+| Compress PDF | PDF to Image | Unlock PDF |
+|---|---|---|
+| ![Compress PDF](docs/screenshots/compress-pdf.png) | ![PDF to Image](docs/screenshots/pdf-to-image.png) | ![Unlock PDF](docs/screenshots/unlock-pdf.png) |
+
 ## Working across tools
 
 - **Send To** (toolbar and right-click on any file) passes results straight to another tool, for example Remove Background → Watermark → Compress Images.
