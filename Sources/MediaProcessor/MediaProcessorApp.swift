@@ -21,9 +21,11 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $app.tool) {
-                Section("Tools") {
-                    ForEach(Tool.allCases) { tool in
-                        Label(tool.title, systemImage: tool.symbol).tag(tool)
+                ForEach(Tool.sections, id: \.title) { section in
+                    Section(section.title) {
+                        ForEach(section.tools) { tool in
+                            Label(tool.title, systemImage: tool.symbol).tag(tool)
+                        }
                     }
                 }
             }
@@ -33,6 +35,8 @@ struct RootView: View {
             case .images: CompressView(model: app.images)
             case .video: VideoView(model: app.video)
             case .pdf: CompressPDFView(model: app.pdf)
+            case .pdfImages: PDFImagesView(model: app.pdfImages)
+            case .pdfUnlock: UnlockPDFView(model: app.pdfUnlock)
             case .convert: ConvertView(model: app.convert)
             case .background: RemoveBackgroundView(model: app.cutout)
             case .watermark: WatermarkView(model: app.watermark)

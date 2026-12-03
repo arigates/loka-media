@@ -72,18 +72,31 @@ enum Files {
         return result.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
+    /// Where "Next to Original" puts results for a file.
+    static func outputFolder(for source: URL) -> URL {
+        // Pasted and passed-on images live in a scratch folder: save their results to Downloads instead.
+        let parent = source.deletingLastPathComponent()
+        let isScratch = parent.standardizedFileURL.path == scratchFolder.standardizedFileURL.path
+        return isScratch ? (FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? parent) : parent
+    }
+
+    /// A folder path that does not exist yet: "Report", then "Report 2", "Report 3", …
+    static func uniqueFolder(named name: String, in parent: URL) -> URL {
+        var candidate = parent.appendingPathComponent(name, isDirectory: true)
+        var n = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = parent.appendingPathComponent("\(name) \(n)", isDirectory: true)
+            n += 1
+        }
+        return candidate
+    }
+
     /// Picks a name that never overwrites a file we did not write ourselves.
     /// `previous` is this item's earlier output, which is safe to replace.
     static func outputURL(for source: URL, destination: Destination, suffix: String, ext: String, previous: URL?) -> URL {
         let folder: URL
         switch destination {
-        case .sameFolder:
-            // Pasted and passed-on images live in a scratch folder: save their results to Downloads instead.
-            let parent = source.deletingLastPathComponent()
-            let isScratch = parent.standardizedFileURL.path == scratchFolder.standardizedFileURL.path
-            folder = isScratch
-                ? (FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? parent)
-                : parent
+        case .sameFolder: folder = outputFolder(for: source)
         case .folder(let url): folder = url
         }
         let base = source.deletingPathExtension().lastPathComponent + suffix

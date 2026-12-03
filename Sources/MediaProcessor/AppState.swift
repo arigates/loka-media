@@ -4,7 +4,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Tool: String, CaseIterable, Identifiable {
-    case images, video, pdf, convert, background, watermark, annotate
+    case images, video, pdf, pdfImages, pdfUnlock, convert, background, watermark, annotate
+
+    /// How the tools are grouped in the sidebar.
+    static let sections: [(title: String, tools: [Tool])] = [
+        ("Images", [.images, .convert, .background, .watermark, .annotate]),
+        ("Video", [.video]),
+        ("PDF", [.pdf, .pdfImages, .pdfUnlock]),
+    ]
 
     var id: String { rawValue }
 
@@ -13,6 +20,8 @@ enum Tool: String, CaseIterable, Identifiable {
         case .images: return "Compress Images"
         case .video: return "Compress Video"
         case .pdf: return "Compress PDF"
+        case .pdfImages: return "PDF to Image"
+        case .pdfUnlock: return "Unlock PDF"
         case .convert: return "Convert Format"
         case .background: return "Remove Background"
         case .watermark: return "Watermark"
@@ -25,6 +34,8 @@ enum Tool: String, CaseIterable, Identifiable {
         case .images: return "photo.stack"
         case .video: return "film.stack"
         case .pdf: return "doc.zipper"
+        case .pdfImages: return "doc.viewfinder"
+        case .pdfUnlock: return "lock.open"
         case .convert: return "arrow.triangle.2.circlepath"
         case .background: return "person.and.background.dotted"
         case .watermark: return "seal"
@@ -36,7 +47,7 @@ enum Tool: String, CaseIterable, Identifiable {
     func accepts(_ url: URL) -> Bool {
         switch self {
         case .video: return Files.conforms(url, to: .movie)
-        case .pdf: return Files.conforms(url, to: .pdf)
+        case .pdf, .pdfImages, .pdfUnlock: return Files.conforms(url, to: .pdf)
         case .convert: return Files.conforms(url, to: .image) || Files.conforms(url, to: .movie)
         case .images, .background, .watermark, .annotate: return Files.conforms(url, to: .image)
         }
@@ -57,6 +68,8 @@ final class AppState: ObservableObject {
     let convert = ConvertModel()
     let annotate = AnnotateModel()
     let pdf = PDFModel()
+    let pdfImages = PDFImagesModel()
+    let pdfUnlock = UnlockPDFModel()
     private var pasteMonitor: Any?
 
     init() {
@@ -84,7 +97,7 @@ final class AppState: ObservableObject {
             deliver(files.filter(tool.accepts), to: tool)
             return true
         }
-        guard tool != .video, tool != .pdf, let pasted = NSImage(pasteboard: pasteboard),
+        guard tool != .video, tool != .pdf, tool != .pdfImages, tool != .pdfUnlock, let pasted = NSImage(pasteboard: pasteboard),
               let image = pasted.representations.compactMap({ ($0 as? NSBitmapImageRep)?.cgImage }).first
                 ?? pasted.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else {
@@ -147,6 +160,8 @@ final class AppState: ObservableObject {
         case .images: images.add(urls)
         case .video: video.add(urls)
         case .pdf: pdf.add(urls)
+        case .pdfImages: pdfImages.add(urls)
+        case .pdfUnlock: pdfUnlock.add(urls)
         case .convert: convert.add(urls)
         case .background: cutout.add(urls)
         case .watermark: watermark.add(urls)

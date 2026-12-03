@@ -204,6 +204,124 @@ do {
     check(false, "PDF threw \(error)")
 }
 
+// MARK: PDF to image
+
+print("PDF to image")
+do {
+    /// Share of pixels that are not white, to tell a rendered page from a blank one.
+    func ink(_ image: CGImage) -> Double {
+        var px = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        px.withUnsafeMutableBytes { buf in
+            CGContext(data: buf.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+                .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        var dark = 0
+        for i in stride(from: 0, to: px.count, by: 4) where px[i] < 235 || px[i + 1] < 235 || px[i + 2] < 235 { dark += 1 }
+        return Double(dark) / Double(image.width * image.height)
+    }
+    let source = outDir.appendingPathComponent("sample.pdf")
+    var settings = PDFImageSettings()
+    let (pages, t) = try timed { try PDFImages.export(input: source, to: outDir.appendingPathComponent("pages-png"), baseName: "sample", settings: settings) }
+    let first = pages.first.flatMap { ImageEngine.loadImage(url: $0) }
+    check(pages.count == 3 && pages.first?.lastPathComponent == "sample-01.png" && first?.width == 1275 && first?.height == 1650
+        && first.map(ink) ?? 0 > 0.15,
+          "3 pages → PNG at 150 dpi (1275×1650) in \(Int(t * 1000)) ms, \(Int((first.map(ink) ?? 0) * 100))% of the page is drawn")
+
+    settings.format = .jpeg
+    settings.dpi = 72
+    settings.pages = "2-3"
+    let some = try PDFImages.export(input: source, to: outDir.appendingPathComponent("pages-jpg"), baseName: "sample", settings: settings)
+    let small = some.first.flatMap { ImageEngine.loadImage(url: $0) }
+    check(some.map(\.lastPathComponent) == ["sample-02.jpg", "sample-03.jpg"] && small?.width == 612 && small?.height == 792,
+          "Page range 2-3 → JPEG at 72 dpi (612×792)")
+
+    settings.pages = "2, 9"
+    var rejected = false
+    do { _ = try PDFImages.export(input: source, to: outDir.appendingPathComponent("pages-bad"), baseName: "x", settings: settings) } catch { rejected = true }
+    check(rejected && (try? PDFImages.pageIndexes(" 3 , 1-2 ", pageCount: 3)) == [0, 1, 2], "Page ranges are parsed, and a page that does not exist is rejected")
+
+    // A rotated page must come out rotated, not cropped or blank.
+    settings.pages = "1"
+    let turned = PDFDocument(url: source)!
+    turned.page(at: 0)!.rotation = 90
+    let turnedURL = outDir.appendingPathComponent("rotated.pdf")
+    turned.write(to: turnedURL)
+    let landscape = try PDFImages.export(input: turnedURL, to: outDir.appendingPathComponent("pages-rotated"), baseName: "rotated", settings: settings)
+        .first.flatMap { ImageEngine.loadImage(url: $0) }
+    let upright = try PDFImages.export(input: source, to: outDir.appendingPathComponent("pages-upright"), baseName: "upright", settings: settings)
+        .first.flatMap { ImageEngine.loadImage(url: $0) }
+    check(landscape?.width == 792 && landscape?.height == 612 && abs((landscape.map(ink) ?? 0) - (upright.map(ink) ?? 1)) < 0.03,
+          "Rotated page → 792×612 with the same content (\(Int((landscape.map(ink) ?? 0) * 100))% vs \(Int((upright.map(ink) ?? 0) * 100))% drawn)")
+
+    // Password-protected PDF.
+    let lockedURL = outDir.appendingPathComponent("locked.pdf")
+    PDFDocument(url: source)!.write(to: lockedURL, withOptions: [.userPasswordOption: "open-sesame", .ownerPasswordOption: "owner-pass"])
+    settings.pages = ""
+    func attempt(_ password: String?) -> String {
+        do {
+            let files = try PDFImages.export(input: lockedURL, to: outDir.appendingPathComponent("pages-locked-\(password ?? "none")"),
+                                             baseName: "locked", settings: settings, password: password)
+            return "\(files.count) files"
+        } catch {
+            return error.localizedDescription
+        }
+    }
+    check(PDFImages.info(url: lockedURL)?.isLocked == true && PDFImages.info(url: lockedURL, password: "nope")?.isLocked == true
+        && PDFImages.info(url: lockedURL, password: "open-sesame")?.pageCount == 3,
+          "Locked PDF is detected; only the right password opens it")
+    check(attempt(nil) == "Password required" && attempt("nope") == "Wrong password" && attempt("open-sesame") == "3 files",
+          "Export: no password → \"\(attempt(nil))\", wrong → \"\(attempt("nope"))\", right → 3 files")
+} catch {
+    check(false, "PDF to image threw \(error)")
+}
+
+// MARK: Unlock PDF
+
+print("Unlock PDF")
+do {
+    let source = outDir.appendingPathComponent("sample.pdf"), locked = outDir.appendingPathComponent("locked.pdf")
+    // Opens freely, but a permissions password restricts it.
+    let restricted = outDir.appendingPathComponent("restricted.pdf")
+    PDFDocument(url: source)!.write(to: restricted, withOptions: [.ownerPasswordOption: "owner-pass"])
+    check(PDFUnlocker.protection(of: source) == .unprotected && PDFUnlocker.protection(of: locked) == .locked
+        && PDFUnlocker.protection(of: restricted) == .restricted, "Protection is recognised: none, locked, restricted")
+
+    let unlockedURL = outDir.appendingPathComponent("locked-unlocked.pdf")
+    let pages = try PDFUnlocker.unlock(input: locked, output: unlockedURL, password: "open-sesame")
+    let opened = PDFDocument(url: unlockedURL)
+    check(pages == 3 && opened?.isEncrypted == false && opened?.isLocked == false
+        && (opened?.page(at: 1)?.string ?? "").contains("must stay selectable")
+        && abs(fileSize(unlockedURL) - fileSize(source)) < fileSize(source) / 20,
+          "Locked PDF → unprotected copy: 3 pages, text selectable, \(kb(fileSize(locked))) → \(kb(fileSize(unlockedURL))) (nothing recompressed)")
+
+    let viaOwner = outDir.appendingPathComponent("locked-unlocked-owner.pdf")
+    try PDFUnlocker.unlock(input: locked, output: viaOwner, password: "owner-pass")
+    check(PDFUnlocker.protection(of: viaOwner) == .unprotected, "The permissions password also unlocks a locked PDF")
+
+    let freedURL = outDir.appendingPathComponent("restricted-unlocked.pdf")
+    let wrongAccepted = PDFUnlocker.accepts(url: restricted, password: "nope") || PDFUnlocker.accepts(url: restricted, password: "open-sesame")
+    try PDFUnlocker.unlock(input: restricted, output: freedURL, password: "owner-pass")
+    check(!wrongAccepted && PDFUnlocker.protection(of: freedURL) == .unprotected,
+          "Restricted PDF: only its permissions password lifts the restrictions")
+
+    func failure(_ url: URL, _ password: String) -> String {
+        do {
+            try PDFUnlocker.unlock(input: url, output: outDir.appendingPathComponent("should-not-exist.pdf"), password: password)
+            return "no error"
+        } catch {
+            return error.localizedDescription
+        }
+    }
+    check(failure(locked, "nope") == "Wrong password" && failure(restricted, "nope") == "Wrong permissions password"
+        && failure(source, "x") == "This PDF is not protected" && failure(locked, "") == "Password required"
+        && !FileManager.default.fileExists(atPath: outDir.appendingPathComponent("should-not-exist.pdf").path)
+        && PDFUnlocker.protection(of: locked) == .locked,
+          "Wrong or missing passwords are refused, nothing is written, and the original stays locked")
+} catch {
+    check(false, "Unlock PDF threw \(error)")
+}
+
 // MARK: Background removal
 
 print("Background removal")

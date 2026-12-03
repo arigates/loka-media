@@ -87,6 +87,63 @@ enum UISmokeTest {
             print("PDF: \(app.pdf.items.map { "\($0.url.lastPathComponent) \($0.status) \($0.originalBytes)→\($0.outputBytes ?? 0), \($0.pages ?? 0) pages" }); PDF dropped on Compress Images opens Compress PDF: \(routed)")
         }
 
+        // PDF to Image, including a password-protected PDF: wrong password, right password, export.
+        let lockedPDF = sampleDir.appendingPathComponent("locked.pdf")
+        if FileManager.default.fileExists(atPath: lockedPDF.path) {
+            let model = app.pdfImages
+            setTool(.pdfImages)
+            model.destination = .folder(results)
+            model.add([samplePDF, lockedPDF])
+            await pause(1.2)
+            await snap("3e-pdf-images-locked")
+            let lockedID = model.items.first { $0.status == .locked }?.id
+            var report = ["detected as locked: \(lockedID != nil)"]
+            if let lockedID {
+                model.unlock(lockedID, password: "not-the-password")
+                await pause(1)
+                report.append("wrong password rejected: \(model.items.first { $0.id == lockedID }.map { $0.status == .locked && $0.wrongPassword } ?? false)")
+                model.unlock(lockedID, password: "open-sesame")
+                await pause(1)
+                report.append("right password unlocks: \(model.items.first { $0.id == lockedID }.map { $0.status == .pending && $0.pages == 3 } ?? false)")
+            }
+            model.start()
+            await wait { !model.isRunning }
+            await snap("3f-pdf-images-done")
+            report.append("exported: \(model.items.map { "\($0.url.lastPathComponent) \($0.status), first file \($0.outputURLs.first?.lastPathComponent ?? "-")" })")
+            let before = images.items.count
+            app.send(model.resultURLs, to: .images)
+            report.append("pages sent on to Compress Images: \(app.tool == .images && images.items.count == before + model.resultURLs.count)")
+            print("PDF to Image — " + report.joined(separator: "; "))
+        }
+
+        // Unlock PDF: a PDF locked with an open password, one restricted by a permissions password, one unprotected.
+        let restrictedPDF = sampleDir.appendingPathComponent("restricted.pdf")
+        if FileManager.default.fileExists(atPath: lockedPDF.path), FileManager.default.fileExists(atPath: restrictedPDF.path) {
+            let model = app.pdfUnlock
+            setTool(.pdfUnlock)
+            model.destination = .folder(results)
+            model.add([lockedPDF, restrictedPDF, samplePDF])
+            await pause(1.5)
+            await snap("3g-unlock-waiting")
+            func status(_ url: URL) -> UnlockPDFModel.Item.Status? { model.items.first { $0.url == url }?.status }
+            var report = ["detected: locked \(status(lockedPDF) == .needsPassword), restricted \(status(restrictedPDF) == .needsPassword), plain \(status(samplePDF) == .notProtected)"]
+            if let lockedID = model.items.first(where: { $0.url == lockedPDF })?.id, let restrictedID = model.items.first(where: { $0.url == restrictedPDF })?.id {
+                model.tryPassword("not-the-password", for: lockedID)
+                report.append("wrong password rejected: \(status(lockedPDF) == .needsPassword && model.items.first { $0.id == lockedID }?.wrongPassword == true)")
+                model.tryPassword("open-sesame", for: lockedID)
+                report.append("open password accepted: \(status(lockedPDF) == .ready); it does not lift the other PDF's restrictions: \(status(restrictedPDF) == .needsPassword)")
+                model.tryPassword("owner-pass", for: restrictedID)
+                report.append("permissions password accepted: \(status(restrictedPDF) == .ready)")
+            }
+            model.start()
+            await wait { !model.isRunning }
+            await snap("3h-unlock-done")
+            let saved = model.items.compactMap(\.outputURL)
+            report.append("saved \(saved.map(\.lastPathComponent)), all unprotected: \(saved.count == 2 && saved.allSatisfy { PDFUnlocker.protection(of: $0) == .unprotected })")
+            report.append("originals still protected: \(PDFUnlocker.protection(of: lockedPDF) == .locked && PDFUnlocker.protection(of: restrictedPDF) == .restricted)")
+            print("Unlock PDF — " + report.joined(separator: "; "))
+        }
+
         setTool(.video)
         video.destination = .folder(results)
         video.add([clip])

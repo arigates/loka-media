@@ -21,6 +21,8 @@ The app is not notarised by Apple yet, so macOS blocks the first launch. To allo
 | **Compress Images** | Batch resize and compress JPEG, PNG, HEIC, WebP and more. PNGs are reduced to an optimised colour palette with transparency kept. |
 | **Compress Video** | Re-encode with the hardware encoder: H.264 or HEVC, 4K down to 360p, quality presets or a custom bitrate, frame-rate cap, optional audio removal. Shows the estimated size before you start. |
 | **Compress PDF** | Shrinks the images inside a PDF with three presets or custom settings. Text and vector graphics are left untouched, so they stay sharp and selectable. |
+| **PDF to Image** | Turns every page (or a page range) into a PNG, JPEG, WebP or HEIC at 72 to 600 dpi. Opens password-protected PDFs when you enter the password, which is never saved. |
+| **Unlock PDF** | Saves a copy of a password-protected PDF that opens without the password. You must enter a password the PDF accepts; pages are copied unchanged, so quality, text and links are kept. |
 | **Convert Format** | Change images between JPEG, PNG, HEIC and WebP, and MOV videos to MP4 or back. Video and audio are copied without re-encoding when the target format allows it. |
 | **Remove Background** | Cuts the subject out with on-device subject detection (works offline). Transparent or solid-colour background, optional trim to the subject. |
 | **Watermark** | Text or logo watermark on a whole batch, with live preview: size, opacity, rotation, 9 positions or tiled. |
