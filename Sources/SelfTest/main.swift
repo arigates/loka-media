@@ -322,6 +322,95 @@ do {
     check(false, "Unlock PDF threw \(error)")
 }
 
+// MARK: JSON
+
+print("JSON")
+do {
+    let sample = #"{"orders":[{"id":12345678901234567890,"customer":{"name":"Ana \"Ace\" Li","city":"São Paulo"},"total":19.90,"paid":true,"tags":["new","vip"],"note":null},{"id":2,"customer":{"name":"Budi, Jr.","city":"Denpasar"},"total":5,"paid":false,"tags":[],"note":"line one\nline two","extra":{"a":[{"b":1}]}}],"count":2}"#
+    let value = try JSONTools.parse(sample)
+
+    let pretty = JSONTools.format(value, indent: "  ")
+    try check(pretty.hasPrefix("{\n  \"orders\": [\n    {\n      \"id\": 12345678901234567890,\n      \"customer\": {\n        \"name\": \"Ana \\\"Ace\\\" Li\",")
+        && pretty.contains("\"total\": 19.90,") && pretty.contains("\"tags\": []") && pretty.hasSuffix("\n  \"count\": 2\n}"),
+          "Beautify keeps key order and numbers exactly as written (long ID, 19.90)")
+    try check(JSONTools.format(value, indent: nil) == sample && (try JSONTools.parse(pretty)) == value, "Minify reproduces the original, and beautified text parses back to the same data")
+    try check(JSONTools.format(try JSONTools.parse(#"{"b":1,"a":{"d":2,"c":3}}"#), indent: nil, sortKeys: true) == #"{"a":{"c":3,"d":2},"b":1}"#, "Sort keys, including nested ones")
+
+    func failure(_ text: String) -> String {
+        do {
+            _ = try JSONTools.parse(text)
+            return "no error"
+        } catch {
+            return error.localizedDescription
+        }
+    }
+    try check(failure("{\n  \"a\": 1,\n}") == "Line 3, column 1: Trailing comma before '}'"
+        && failure("{'a': 1}") == "Line 1, column 2: Expected a property name in double quotes"
+        && failure("[1, 2") == "Line 1, column 6: This list is never closed with ']'"
+        && failure("{\"a\": 01}").contains("cannot start with a zero") && failure("{} x").contains("after the end") && failure("  ").contains("nothing to read"),
+          "Errors say what is wrong and where: \"\(failure("{\n  \"a\": 1,\n}"))\"")
+
+    let tricky = "He said \"hi\"\tthen left.\nPath: C:\\temp\\ café 😀"
+    let encoded = JSONTools.encodeString(tricky)
+    try check(encoded == #""He said \"hi\"\tthen left.\nPath: C:\\temp\\ café 😀""# && (try JSONTools.decodeString(encoded)) == tricky,
+          "Encode escapes quotes, tabs, line breaks and backslashes; decode restores the text")
+    let ascii = JSONTools.encodeString("café 😀", escapeNonASCII: true)
+    try check(ascii == #""caf\u00e9 \ud83d\ude00""# && (try JSONTools.decodeString(ascii)) == "café 😀"
+        && (try JSONTools.decodeString(#"line one\nline two"#)) == "line one\nline two",
+          "Non-ASCII can be written as \\u escapes (emoji as a pair) and read back; decode works without the outer quotes")
+    // JSON inside a JSON string, as APIs and logs often carry it.
+    let wrapped = JSONTools.encodeString(JSONTools.format(value, indent: nil))
+    try check((try JSONTools.parse(try JSONTools.decodeString(wrapped))) == value, "A JSON document encoded as a string decodes back to the same JSON")
+
+    let table = JSONTools.table(from: value)
+    try check(table.source == "orders" && table.headers == ["id", "customer.name", "customer.city", "total", "paid", "tags", "note", "extra.a"]
+        && table.rows.count == 2 && table.rows[0][5] == .text("new, vip") && table.rows[0][6] == .empty && table.rows[0][7] == .empty
+        && table.rows[1][7] == .text(#"[{"b":1}]"#),
+          "Table: rows found under \"orders\", nested objects flattened to customer.name, missing values left empty")
+    let csv = JSONTools.csvText(table)
+    try check(csv.hasPrefix("id,customer.name,customer.city,total,paid,tags,note,extra.a\r\n12345678901234567890,\"Ana \"\"Ace\"\" Li\",São Paulo,19.90,true,\"new, vip\",,\r\n")
+        && csv.contains("2,\"Budi, Jr.\",Denpasar,5,false,,\"line one\nline two\",\"[{\"\"b\"\":1}]\"\r\n"),
+          "CSV quotes commas, quotes and line breaks correctly")
+    try check(JSONTools.csvText(table, delimiter: ";").hasPrefix("id;customer.name;") && JSONTools.csv(table).prefix(3) == Data([0xEF, 0xBB, 0xBF])
+        && JSONTools.csv(table, bom: false).first == UInt8(ascii: "i"), "CSV delimiter and the Excel text marker are optional")
+    try check(JSONTools.table(from: try JSONTools.parse("[1, \"two\", null]")).headers == ["value"]
+        && JSONTools.table(from: try JSONTools.parse(#"{"a":1,"b":{"c":2}}"#)).rows == [[.number("1"), .number("2")]]
+        && JSONTools.table(from: try JSONTools.parse(#"{"a":{"c":2}}"#), flatten: false).rows == [[.text(#"{"c":2}"#)]],
+          "A plain list becomes one column, a single object one row, and flattening can be turned off")
+
+    // An object of records keyed by ID (the shape Firebase exports). Made-up values.
+    let keyedText = #"{"-Kx01":{"date":"2026-01-05","method":"sms","text":"Order 1, total Rp 50.000","time":"18:38:37","to":"080000000001"},"-Kx02":{"date":"2026-01-05","method":"sms","text":"Order 2","time":"18:40:39","to":"080000000002"},"-Kx03":{"date":"2026-01-06","method":"email","text":"Thanks, see you again.","time":"09:00:00","to":"080000000003","note":"vip"}}"#
+    let keyed = JSONTools.table(from: try JSONTools.parse(keyedText))
+    try check(keyed.keyColumn == "id" && keyed.headers == ["id", "date", "method", "text", "time", "to", "note"] && keyed.rows.count == 3
+        && keyed.rows[0] == [.text("-Kx01"), .text("2026-01-05"), .text("sms"), .text("Order 1, total Rp 50.000"), .text("18:38:37"), .text("080000000001"), .empty]
+        && keyed.rows[2][0] == .text("-Kx03") && keyed.rows[2][6] == .text("vip"),
+          "Object keyed by ID → one row per key: id, date, method, text, time, to")
+    try check(JSONTools.csvText(keyed).hasPrefix("id,date,method,text,time,to,note\r\n-Kx01,2026-01-05,sms,\"Order 1, total Rp 50.000\",18:38:37,080000000001,\r\n"),
+          "…and as CSV, with the leading zero of the phone number intact")
+    try check(JSONTools.table(from: try JSONTools.parse(#"{"a":{"id":7,"v":1},"b":{"id":8,"v":2}}"#)).headers == ["key", "id", "v"]
+        && JSONTools.table(from: try JSONTools.parse(#"{"database":{"host":"x","port":5432},"cache":{"ttl":60},"log":{"level":"info"}}"#)).rows.count == 1
+        && JSONTools.table(from: try JSONTools.parse(#"{"only":{"a":1}}"#)).headers == ["only.a"],
+          "Records that already have an id get a key column instead; unrelated settings objects stay one row")
+    try JSONTools.xlsx(keyed).write(to: outDir.appendingPathComponent("keyed.xlsx"))
+
+    let xlsxURL = outDir.appendingPathComponent("orders.xlsx")
+    let xlsx = try JSONTools.xlsx(table, sheetName: "Orders: 2026/Q4")
+    try xlsx.write(to: xlsxURL)
+    try JSONTools.csv(table).write(to: outDir.appendingPathComponent("orders.csv"))
+    try check(xlsx.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04]) && xlsx.count > 800, "Excel workbook written (\(xlsx.count) bytes): \(xlsxURL.lastPathComponent)")
+
+    // A bigger table, for speed.
+    let big = "[" + (0..<20000).map { #"{"id":\#($0),"name":"Item \#($0)","price":\#(Double($0) * 1.5),"active":\#($0 % 2 == 0)}"# }.joined(separator: ",") + "]"
+    let ((bigTable, bigXLSX), seconds) = try timed { () -> (JSONTable, Data) in
+        let t = JSONTools.table(from: try JSONTools.parse(big))
+        return (t, try JSONTools.xlsx(t))
+    }
+    try bigXLSX.write(to: outDir.appendingPathComponent("big.xlsx"))
+    try check(bigTable.rows.count == 20000 && bigTable.headers.count == 4, "20,000 rows parsed and written to Excel in \(Int(seconds * 1000)) ms (\(kb(bigXLSX.count)))")
+} catch {
+    try check(false, "JSON threw \(error)")
+}
+
 // MARK: Background removal
 
 print("Background removal")

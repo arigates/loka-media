@@ -4,13 +4,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Tool: String, CaseIterable, Identifiable {
-    case images, video, pdf, pdfImages, pdfUnlock, convert, background, watermark, annotate
+    case images, video, pdf, pdfImages, pdfUnlock, json, convert, background, watermark, annotate
 
     /// How the tools are grouped in the sidebar.
     static let sections: [(title: String, tools: [Tool])] = [
         ("Images", [.images, .convert, .background, .watermark, .annotate]),
         ("Video", [.video]),
         ("PDF", [.pdf, .pdfImages, .pdfUnlock]),
+        ("Data", [.json]),
     ]
 
     var id: String { rawValue }
@@ -22,6 +23,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .pdf: return "Compress PDF"
         case .pdfImages: return "PDF to Image"
         case .pdfUnlock: return "Unlock PDF"
+        case .json: return "JSON Tools"
         case .convert: return "Convert Format"
         case .background: return "Remove Background"
         case .watermark: return "Watermark"
@@ -36,6 +38,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .pdf: return "doc.zipper"
         case .pdfImages: return "doc.viewfinder"
         case .pdfUnlock: return "lock.open"
+        case .json: return "curlybraces"
         case .convert: return "arrow.triangle.2.circlepath"
         case .background: return "person.and.background.dotted"
         case .watermark: return "seal"
@@ -48,6 +51,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .video: return Files.conforms(url, to: .movie)
         case .pdf, .pdfImages, .pdfUnlock: return Files.conforms(url, to: .pdf)
+        case .json: return Files.conforms(url, to: .json)
         case .convert: return Files.conforms(url, to: .image) || Files.conforms(url, to: .movie)
         case .images, .background, .watermark, .annotate: return Files.conforms(url, to: .image)
         }
@@ -70,6 +74,7 @@ final class AppState: ObservableObject {
     let pdf = PDFModel()
     let pdfImages = PDFImagesModel()
     let pdfUnlock = UnlockPDFModel()
+    let json = JSONModel()
     private var pasteMonitor: Any?
 
     init() {
@@ -80,7 +85,7 @@ final class AppState: ObservableObject {
                   !(NSApp.keyWindow?.firstResponder is NSTextView)
             else { return event }
             let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, let tool = self.tool, tool != .video else { return false }
+                guard let self, let tool = self.tool, tool != .video, tool != .json else { return false }
                 if tool == .annotate, self.annotate.image != nil { return false }
                 return self.paste(into: tool)
             }
@@ -97,7 +102,7 @@ final class AppState: ObservableObject {
             deliver(files.filter(tool.accepts), to: tool)
             return true
         }
-        guard tool != .video, tool != .pdf, tool != .pdfImages, tool != .pdfUnlock, let pasted = NSImage(pasteboard: pasteboard),
+        guard tool != .video, tool != .pdf, tool != .pdfImages, tool != .pdfUnlock, tool != .json, let pasted = NSImage(pasteboard: pasteboard),
               let image = pasted.representations.compactMap({ ($0 as? NSBitmapImageRep)?.cgImage }).first
                 ?? pasted.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else {
@@ -134,14 +139,18 @@ final class AppState: ObservableObject {
     @discardableResult
     func drop(_ urls: [URL], on tool: Tool) -> Bool {
         let images = Files.expand(urls, conformingTo: .image), videos = Files.expand(urls, conformingTo: .movie)
-        let pdfs = Files.expand(urls, conformingTo: .pdf)
-        let mine = (images + videos + pdfs).filter(tool.accepts)
+        let pdfs = Files.expand(urls, conformingTo: .pdf), jsons = Files.expand(urls, conformingTo: .json)
+        let mine = (images + videos + pdfs + jsons).filter(tool.accepts)
         if !mine.isEmpty {
             deliver(mine, to: tool)
             return true
         }
         if !pdfs.isEmpty {
             send(pdfs, to: .pdf)
+            return true
+        }
+        if !jsons.isEmpty {
+            send(jsons, to: .json)
             return true
         }
         if !videos.isEmpty {
@@ -162,6 +171,8 @@ final class AppState: ObservableObject {
         case .pdf: pdf.add(urls)
         case .pdfImages: pdfImages.add(urls)
         case .pdfUnlock: pdfUnlock.add(urls)
+        case .json:
+            if let first = urls.first { json.open(first) }
         case .convert: convert.add(urls)
         case .background: cutout.add(urls)
         case .watermark: watermark.add(urls)

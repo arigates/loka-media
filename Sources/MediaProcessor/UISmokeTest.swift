@@ -144,6 +144,56 @@ enum UISmokeTest {
             print("Unlock PDF — " + report.joined(separator: "; "))
         }
 
+        // JSON Tools: every mode through the real model, then the files it would save.
+        do {
+            let model = app.json
+            setTool(.json)
+            func settle() async {
+                await pause(0.5)
+                await wait { !model.isWorking }
+            }
+            model.input = JSONModel.sample
+            await settle()
+            var report = ["beautify: \(model.output.hasPrefix("{\n  \"orders\": [") && model.problem == nil)"]
+            await snap("3i-json-beautify")
+            model.mode = .minify
+            await settle()
+            report.append("minify: \(model.output == JSONModel.sample)")
+            model.mode = .encode
+            await settle()
+            let encoded = model.output
+            report.append("encode: \(encoded.hasPrefix("\"{\\\"orders\\\":"))")
+            model.useResultAsInput()
+            model.mode = .decode
+            await settle()
+            report.append("decode restores the original: \(model.output == JSONModel.sample)")
+            model.useResultAsInput()
+            model.mode = .csv
+            await settle()
+            report.append("csv table: \(model.table?.rows.count ?? 0) rows × \(model.table?.headers.count ?? 0) columns from \(model.table?.source ?? "-")")
+            await snap("3j-json-csv")
+            let csv = try model.export()
+            model.mode = .xlsx
+            await settle()
+            let xlsx = try model.export()
+            try csv.data.write(to: results.appendingPathComponent("orders.\(csv.ext)"))
+            try xlsx.data.write(to: results.appendingPathComponent("orders.\(xlsx.ext)"))
+            report.append("exports: \(csv.ext) \(csv.data.count) bytes, \(xlsx.ext) \(xlsx.data.count) bytes")
+            model.input = "{\"a\": 1,}"
+            model.mode = .beautify
+            await settle()
+            report.append("bad JSON explained: \(model.problem ?? "-")")
+            await snap("3k-json-error")
+            let file = results.appendingPathComponent("dropped.json")
+            try Data(JSONModel.sample.utf8).write(to: file)
+            let routed = app.drop([file], on: .images) && app.tool == .json
+            await settle()
+            report.append("JSON file dropped on Compress Images opens here and loads: \(routed && model.input == JSONModel.sample)")
+            print("JSON Tools — " + report.joined(separator: "; "))
+        } catch {
+            print("JSON Tools — FAILED: \(error)")
+        }
+
         setTool(.video)
         video.destination = .folder(results)
         video.add([clip])
@@ -375,6 +425,18 @@ enum ScreenshotTour {
             print("captured \(name): \(image.width)×\(image.height)")
         }
 
+        if env["MP_TOUR_ONLY"] == "json" {
+            app.tool = .json
+            app.json.input = JSONModel.sample
+            await pause(1)
+            await shot("json-beautify")
+            app.json.mode = .xlsx
+            await pause(1)
+            await shot("json-excel")
+            NSApp.terminate(nil)
+            return
+        }
+
         let files = ((try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: demo), includingPropertiesForKeys: nil)) ?? [])
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         let images = files.filter { Files.conforms($0, to: .image) }
@@ -438,6 +500,15 @@ enum ScreenshotTour {
         app.video.add(videos)
         await pause(2.5)
         await shot("compress-video")
+
+        app.tool = .json
+        app.json.input = JSONModel.sample
+        await pause(1)
+        await shot("json-beautify")
+        app.json.mode = .xlsx
+        await pause(1)
+        await shot("json-excel")
+        app.json.mode = .beautify
 
         // The PDF tools. `MP_DEMO_PASSWORD` opens one of the protected demo PDFs; any others stay locked on purpose.
         let pdfs = files.filter { Files.conforms($0, to: .pdf) }

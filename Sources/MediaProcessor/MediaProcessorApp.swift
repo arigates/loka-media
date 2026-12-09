@@ -37,6 +37,7 @@ struct RootView: View {
             case .pdf: CompressPDFView(model: app.pdf)
             case .pdfImages: PDFImagesView(model: app.pdfImages)
             case .pdfUnlock: UnlockPDFView(model: app.pdfUnlock)
+            case .json: JSONView(model: app.json)
             case .convert: ConvertView(model: app.convert)
             case .background: RemoveBackgroundView(model: app.cutout)
             case .watermark: WatermarkView(model: app.watermark)
