@@ -21,6 +21,7 @@ The app is not notarised by Apple yet, so macOS blocks the first launch. To allo
 | **Compress Images** | Batch resize and compress JPEG, PNG, HEIC, WebP and more. PNGs are reduced to an optimised colour palette with transparency kept. |
 | **Compress Video** | Re-encode with the hardware encoder: H.264 or HEVC, 4K down to 360p, quality presets or a custom bitrate, frame-rate cap, optional audio removal. Shows the estimated size before you start. |
 | **Compress PDF** | Shrinks the images inside a PDF with three presets or custom settings. Text and vector graphics are left untouched, so they stay sharp and selectable. |
+| **Image to PDF** | Puts pictures into a PDF, one per page, in the order you arrange them: one PDF for all, or one per image. Pages match each picture or use A4 or US Letter with margins. JPEGs are never made bigger; an original-quality option keeps every pixel. |
 | **PDF to Image** | Turns every page (or a page range) into a PNG, JPEG, WebP or HEIC at 72 to 600 dpi. Opens password-protected PDFs when you enter the password, which is never saved. |
 | **Unlock PDF** | Saves a copy of a password-protected PDF that opens without the password. You must enter a password the PDF accepts; pages are copied unchanged, so quality, text and links are kept. |
 | **JSON Tools** | Beautify and minify JSON (key order and long numbers kept exactly), encode text as a JSON string and decode it back, and turn JSON into CSV or an Excel workbook with a preview first. |
@@ -39,9 +40,11 @@ The app is not notarised by Apple yet, so macOS blocks the first launch. To allo
 
 ### PDF tools
 
-| Compress PDF | PDF to Image | Unlock PDF |
-|---|---|---|
-| ![Compress PDF](docs/screenshots/compress-pdf.png) | ![PDF to Image](docs/screenshots/pdf-to-image.png) | ![Unlock PDF](docs/screenshots/unlock-pdf.png) |
+| Compress PDF | Image to PDF |
+| --- | --- |
+| ![Compress PDF](docs/screenshots/compress-pdf.png) | ![Image to PDF](docs/screenshots/image-to-pdf.png) |
+| **PDF to Image** | **Unlock PDF** |
+| ![PDF to Image](docs/screenshots/pdf-to-image.png) | ![Unlock PDF](docs/screenshots/unlock-pdf.png) |
 
 ## Working across tools
 

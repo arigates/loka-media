@@ -4,13 +4,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Tool: String, CaseIterable, Identifiable {
-    case images, video, pdf, pdfImages, pdfUnlock, json, convert, background, watermark, annotate
+    case images, video, pdf, imagesPDF, pdfImages, pdfUnlock, json, convert, background, watermark, annotate
 
     /// How the tools are grouped in the sidebar.
     static let sections: [(title: String, tools: [Tool])] = [
         ("Images", [.images, .convert, .background, .watermark, .annotate]),
         ("Video", [.video]),
-        ("PDF", [.pdf, .pdfImages, .pdfUnlock]),
+        ("PDF", [.pdf, .imagesPDF, .pdfImages, .pdfUnlock]),
         ("Data", [.json]),
     ]
 
@@ -21,6 +21,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .images: return "Compress Images"
         case .video: return "Compress Video"
         case .pdf: return "Compress PDF"
+        case .imagesPDF: return "Image to PDF"
         case .pdfImages: return "PDF to Image"
         case .pdfUnlock: return "Unlock PDF"
         case .json: return "JSON Tools"
@@ -36,6 +37,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .images: return "photo.stack"
         case .video: return "film.stack"
         case .pdf: return "doc.zipper"
+        case .imagesPDF: return "doc.text.image"
         case .pdfImages: return "doc.viewfinder"
         case .pdfUnlock: return "lock.open"
         case .json: return "curlybraces"
@@ -53,7 +55,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .pdf, .pdfImages, .pdfUnlock: return Files.conforms(url, to: .pdf)
         case .json: return Files.conforms(url, to: .json)
         case .convert: return Files.conforms(url, to: .image) || Files.conforms(url, to: .movie)
-        case .images, .background, .watermark, .annotate: return Files.conforms(url, to: .image)
+        case .images, .imagesPDF, .background, .watermark, .annotate: return Files.conforms(url, to: .image)
         }
     }
 }
@@ -72,6 +74,7 @@ final class AppState: ObservableObject {
     let convert = ConvertModel()
     let annotate = AnnotateModel()
     let pdf = PDFModel()
+    let imagesPDF = ImagesToPDFModel()
     let pdfImages = PDFImagesModel()
     let pdfUnlock = UnlockPDFModel()
     let json = JSONModel()
@@ -169,6 +172,7 @@ final class AppState: ObservableObject {
         case .images: images.add(urls)
         case .video: video.add(urls)
         case .pdf: pdf.add(urls)
+        case .imagesPDF: imagesPDF.add(urls)
         case .pdfImages: pdfImages.add(urls)
         case .pdfUnlock: pdfUnlock.add(urls)
         case .json:

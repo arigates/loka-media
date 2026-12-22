@@ -322,6 +322,118 @@ do {
     check(false, "Unlock PDF threw \(error)")
 }
 
+// MARK: Image to PDF
+
+print("Image to PDF")
+do {
+    /// Pixels of an image drawn over white, for comparing a PDF page with the picture it came from.
+    func pixels(_ image: CGImage) -> [UInt8] {
+        var px = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        px.withUnsafeMutableBytes { buf in
+            let ctx = CGContext(data: buf.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return px
+    }
+    /// Average difference per colour value (0...255) between a PDF page at 72 dpi and a picture.
+    func difference(_ url: URL, page: Int, _ picture: URL) throws -> Double {
+        guard let pdfPage = PDFDocument(url: url)?.page(at: page), let original = ImageEngine.loadImage(url: picture) else { return 255 }
+        let a = pixels(try PDFImages.render(pdfPage, dpi: 72)), b = pixels(original)
+        guard a.count == b.count else { return 255 }
+        var total = 0
+        for i in a.indices { total += abs(Int(a[i]) - Int(b[i])) }
+        return Double(total) / Double(a.count)
+    }
+    func pageSize(_ url: URL, _ page: Int) -> CGSize? { PDFDocument(url: url)?.page(at: page)?.bounds(for: .mediaBox).size }
+
+    let photo = ImageEngine.pixelSize(of: photoURL)!, graphic = ImageEngine.pixelSize(of: pngURL)!
+    var settings = ImagePDFSettings()
+    let combined = outDir.appendingPathComponent("images.pdf")
+    let (count, t) = try timed { try ImagesToPDF.write(images: [photoURL, pngURL], to: combined, settings: settings) }
+    let photoDiff = try difference(combined, page: 0, photoURL), graphicDiff = try difference(combined, page: 1, pngURL)
+    check(count == 2 && PDFDocument(url: combined)?.pageCount == 2
+        && pageSize(combined, 0) == CGSize(width: photo.width, height: photo.height)
+        && pageSize(combined, 1) == CGSize(width: graphic.width, height: graphic.height),
+          "Two images → one PDF, each page the size of its picture, in \(Int(t * 1000)) ms (\(kb(fileSize(combined))))")
+    check(photoDiff < 6 && graphicDiff < 6,
+          "Pages show the pictures (average difference \(String(format: "%.2f", photoDiff)) and \(String(format: "%.2f", graphicDiff)) of 255)")
+
+    // A JPEG must go in as it is, not be compressed a second time or stored uncompressed.
+    let onlyPhoto = outDir.appendingPathComponent("photo-as-is.pdf")
+    settings.lossless = true
+    try ImagesToPDF.write(images: [photoURL], to: onlyPhoto, settings: settings)
+    let overhead = fileSize(onlyPhoto) - fileSize(photoURL)
+    try check(overhead > 0 && overhead < 20_000 && difference(onlyPhoto, page: 0, photoURL) < 1.5,
+              "Original quality embeds a JPEG untouched (\(kb(fileSize(photoURL))) JPEG → \(kb(fileSize(onlyPhoto))) PDF)")
+    settings.lossless = false
+    settings.quality = 1
+    let best = outDir.appendingPathComponent("photo-best.pdf")
+    try ImagesToPDF.write(images: [photoURL], to: best, settings: settings)
+    check(fileSize(best) <= fileSize(onlyPhoto), "Re-compressing a JPEG at 100% never makes it bigger (\(kb(fileSize(best))))")
+
+    let exact = outDir.appendingPathComponent("graphic-exact.pdf"), small = outDir.appendingPathComponent("graphic-small.pdf")
+    settings.lossless = true
+    try ImagesToPDF.write(images: [pngURL], to: exact, settings: settings)
+    settings.lossless = false
+    settings.quality = 0.5
+    try ImagesToPDF.write(images: [pngURL], to: small, settings: settings)
+    try check(difference(exact, page: 0, pngURL) < 1.5 && fileSize(small) < fileSize(exact),
+              "PNG: original quality keeps the pixels (\(kb(fileSize(exact)))), 50% quality is smaller (\(kb(fileSize(small))))")
+
+    // Fixed page size with margins: the page turns to suit the picture, which stays inside the margins.
+    settings = ImagePDFSettings()
+    settings.pageSize = .a4
+    settings.margin = 36
+    let a4 = outDir.appendingPathComponent("images-a4.pdf")
+    try ImagesToPDF.write(images: [photoURL, pngURL], to: a4, settings: settings)
+    let wide = ImagesToPDF.layout(pixelWidth: 1600, pixelHeight: 900, settings: settings)
+    let tall = ImagesToPDF.layout(pixelWidth: 900, pixelHeight: 1600, settings: settings)
+    settings.orientation = .portrait
+    let forced = ImagesToPDF.layout(pixelWidth: 1600, pixelHeight: 900, settings: settings)
+    let expected = photo.width > photo.height ? CGSize(width: 842, height: 595) : CGSize(width: 595, height: 842)
+    func insideMargins(_ place: (page: CGSize, image: CGRect), aspect: CGFloat) -> Bool {
+        let room = CGRect(origin: .zero, size: place.page).insetBy(dx: 35.99, dy: 35.99)
+        let ratio: CGFloat = place.image.width / place.image.height
+        return room.contains(place.image) && abs(ratio - aspect) < 0.001
+    }
+    let landscapeA4 = CGSize(width: 842, height: 595), portraitA4 = CGSize(width: 595, height: 842)
+    let pagesTurn: Bool = pageSize(a4, 0) == expected && wide.page == landscapeA4 && tall.page == portraitA4 && forced.page == portraitA4
+    let kept: Bool = insideMargins(wide, aspect: 1600.0 / 900) && insideMargins(tall, aspect: 900.0 / 1600) && insideMargins(forced, aspect: 1600.0 / 900)
+    check(pagesTurn && kept,
+          "A4 with margins: landscape for wide pictures, portrait for tall ones, picture kept inside the margins in proportion")
+    let retina = ImagesToPDF.layout(pixelWidth: 2000, pixelHeight: 1000, dpi: 144, settings: ImagePDFSettings())
+    let huge = ImagesToPDF.layout(pixelWidth: 40000, pixelHeight: 20000, settings: ImagePDFSettings())
+    check(retina.page == CGSize(width: 1000, height: 500) && huge.page == CGSize(width: 14400, height: 7200),
+          "A 144 dpi picture gets a page half its pixel size; an enormous one is held to the PDF page limit")
+
+    // A photo taken sideways (EXIF rotation) must come out upright.
+    let sideways = outDir.appendingPathComponent("sideways.jpg")
+    let dest = CGImageDestinationCreateWithURL(sideways as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, makeImage(width: 300, height: 200, alpha: false), [kCGImagePropertyOrientation: 6] as CFDictionary)
+    CGImageDestinationFinalize(dest)
+    let turned = outDir.appendingPathComponent("sideways.pdf")
+    for lossless in [false, true] {
+        settings = ImagePDFSettings()
+        settings.lossless = lossless
+        try ImagesToPDF.write(images: [sideways], to: turned, settings: settings)
+        try check(pageSize(turned, 0) == CGSize(width: 200, height: 300) && difference(turned, page: 0, sideways) < 6,
+                  "Sideways photo comes out upright, 200×300 (\(lossless ? "original quality" : "compressed"))")
+    }
+
+    // Failures leave nothing behind.
+    let broken = outDir.appendingPathComponent("broken.pdf")
+    var failed = false, cancelled = false
+    do { try ImagesToPDF.write(images: [photoURL, outDir.appendingPathComponent("missing.png")], to: broken, settings: settings) } catch { failed = true }
+    do { try ImagesToPDF.write(images: [photoURL], to: broken, settings: settings, isCancelled: { true }) } catch { cancelled = true }
+    check(failed && cancelled && !FileManager.default.fileExists(atPath: broken.path),
+          "An unreadable image or a cancel stops the PDF and leaves no file")
+} catch {
+    check(false, "Image to PDF threw \(error)")
+}
+
 // MARK: JSON
 
 print("JSON")

@@ -35,6 +35,7 @@ struct RootView: View {
             case .images: CompressView(model: app.images)
             case .video: VideoView(model: app.video)
             case .pdf: CompressPDFView(model: app.pdf)
+            case .imagesPDF: ImagesToPDFView(model: app.imagesPDF)
             case .pdfImages: PDFImagesView(model: app.pdfImages)
             case .pdfUnlock: UnlockPDFView(model: app.pdfUnlock)
             case .json: JSONView(model: app.json)

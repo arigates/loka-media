@@ -265,6 +265,8 @@ struct SavingsBadge: View {
 struct OutputSection: View {
     @Binding var destination: Destination
     @Binding var suffix: String
+    /// Off for tools that name their result themselves.
+    var showsSuffix = true
 
     var body: some View {
         Section("Save To") {
@@ -286,7 +288,7 @@ struct OutputSection: View {
                     if let folder = Files.chooseFolder() { destination = .folder(folder) }
                 }
             }
-            TextField("Name Suffix", text: $suffix)
+            if showsSuffix { TextField("Name Suffix", text: $suffix) }
         }
     }
 

@@ -116,6 +116,45 @@ enum UISmokeTest {
             print("PDF to Image — " + report.joined(separator: "; "))
         }
 
+        // Image to PDF: one PDF for all, then one per image; page order, paste, and passing the result on.
+        do {
+            let model = app.imagesPDF
+            setTool(.imagesPDF)
+            await snap("3i-image-pdf-empty")
+            model.destination = .folder(results)
+            model.add([photo, graphic])
+            await pause(1)
+            model.name = "Album v1.2"
+            model.start()
+            await wait { !model.isRunning }
+            await snap("3j-image-pdf-done")
+            let combined = model.resultURLs.first
+            var report = ["one PDF: \(combined?.lastPathComponent ?? "-") with \(combined.flatMap { PDFImages.info(url: $0)?.pageCount } ?? 0) pages (\(model.state))"]
+            model.shift(model.items[1].id, by: -1)
+            model.start()
+            await wait { !model.isRunning }
+            let firstPage = model.resultURLs.first.flatMap { PDFImages.thumbnail(url: $0, maxPixel: 400) }
+            report.append("moved up: list starts with \(model.items.first?.url.lastPathComponent ?? "-"), page 1 is \(firstPage.map { "\($0.width)×\($0.height)" } ?? "-"), same file replaced: \(model.resultURLs.first == combined)")
+            if let pixels = ImageEngine.loadImage(url: photo, maxPixel: 600) {
+                let board = NSPasteboard.withUniqueName()
+                board.clearContents()
+                board.writeObjects([NSImage(cgImage: pixels, size: .zero)])
+                report.append("pasted image added: \(app.paste(into: .imagesPDF, from: board) && model.items.count == 3)")
+                board.releaseGlobally()
+            }
+            model.combine = false
+            model.start()
+            await wait { !model.isRunning }
+            await snap("3k-image-pdf-separate")
+            report.append("one per image: \(model.resultURLs.map(\.lastPathComponent)) (\(model.state))")
+            let before = app.pdf.items.count, made = model.resultURLs.count
+            app.send(model.resultURLs, to: .pdf)
+            report.append("sent on to Compress PDF: \(app.tool == .pdf && app.pdf.items.count == before + made)")
+            let dropped = app.drop([graphic], on: .imagesPDF) && model.items.count == 3
+            report.append("image dropped on it stays (no duplicate): \(dropped); a PDF dropped on it goes to Compress PDF: \(app.drop([samplePDF], on: .imagesPDF) && app.tool == .pdf)")
+            print("Image to PDF — " + report.joined(separator: "; "))
+        }
+
         // Unlock PDF: a PDF locked with an open password, one restricted by a permissions password, one unprotected.
         let restrictedPDF = sampleDir.appendingPathComponent("restricted.pdf")
         if FileManager.default.fileExists(atPath: lockedPDF.path), FileManager.default.fileExists(atPath: restrictedPDF.path) {
@@ -447,6 +486,21 @@ enum ScreenshotTour {
             return
         }
 
+        func imageToPDF() async {
+            app.tool = .imagesPDF
+            app.imagesPDF.destination = .folder(results)
+            app.imagesPDF.add(images)
+            await pause(1.5)
+            app.imagesPDF.start()
+            await wait { !app.imagesPDF.isRunning }
+            await shot("image-to-pdf")
+        }
+        if env["MP_TOUR_ONLY"] == "image-pdf" {
+            await imageToPDF()
+            NSApp.terminate(nil)
+            return
+        }
+
         app.tool = .images
         app.images.destination = .folder(results)
         app.images.add(images)
@@ -509,6 +563,8 @@ enum ScreenshotTour {
         await pause(1)
         await shot("json-excel")
         app.json.mode = .beautify
+
+        await imageToPDF()
 
         // The PDF tools. `MP_DEMO_PASSWORD` opens one of the protected demo PDFs; any others stay locked on purpose.
         let pdfs = files.filter { Files.conforms($0, to: .pdf) }
